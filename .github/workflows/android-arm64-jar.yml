@@ -7,34 +7,35 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
-    name: Build Fabric JAR for Android ARM64
+    name: Build Prestige Fabric JAR
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
-      - name: Checkout source
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract source ZIP
+      - name: Extract Prestige source
         run: |
           sudo apt-get update
-          sudo apt-get install -y unzip
-          mkdir -p extracted
-          unzip -q OpenPrestige-Android-ARM64-GUI-FIX-source.zip -d extracted
-          echo "ZIP extracted successfully"
-          find extracted -maxdepth 4 -type f -name gradlew
-
-      - name: Detect project folder
-        run: |
-          GRADLEW=$(find extracted -type f -name gradlew | head -n 1)
-
-          if [ -z "$GRADLEW" ]; then
-            echo "ERROR: gradlew not found"
-            find extracted -maxdepth 5 -type f | head -200
+          sudo apt-get install -y unzip cmake ninja-build
+          mkdir -p source
+          ZIP=$(find . -maxdepth 2 -name '*.zip' | head -n 1)
+          if [ -z "$ZIP" ]; then
+            echo "Source ZIP not found"
             exit 1
           fi
-
+          unzip -q "$ZIP" -d source
+          GRADLEW=$(find source -name gradlew -type f | head -n 1)
+          if [ -z "$GRADLEW" ]; then
+            echo "gradlew not found in ZIP"
+            exit 1
+          fi
           PROJECT_DIR=$(dirname "$GRADLEW")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Project found: $PROJECT_DIR"
@@ -43,37 +44,25 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: '21'
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
-          accept-android-sdk-licenses: true
           packages: platform-tools
 
       - name: Install Android NDK
         run: |
           sdkmanager --install "ndk;27.2.12479018"
 
-      - name: Install native tools
-        run: |
-          sudo apt-get install -y cmake ninja-build
-
-      - name: Verify source files
+      - name: Verify source
         run: |
           cd "$PROJECT_DIR"
           test -f gradlew
-          test -f build.gradle || test -f build.gradle.kts
+          test -f build.gradle
           test -f scripts/build_imgui_core.py
-          echo "Source files verified"
-      - name: Diagnose ImGui dependencies
-        run: |
-          cd "$PROJECT_DIR"
-          echo "=== DEPENDENCY CONFIGURATION ==="
-          sed -n '45,110p' scripts/build_imgui_core.py
-          echo "=== DOWNLOAD FUNCTION ==="
-          sed -n '1,45p' scripts/build_imgui_core.py
-      - name: Build Android ARM64 ImGui
+
+      - name: Build Android ARM64 native library
         run: |
           cd "$PROJECT_DIR"
           python3 scripts/build_imgui_core.py \
@@ -84,9 +73,9 @@ jobs:
         run: |
           cd "$PROJECT_DIR"
           chmod +x gradlew
-          ./gradlew remapJar --no-daemon --console=plain
+          ./gradlew remapJar --no-daemon --stacktrace --console=plain
 
-      - name: Upload Prestige Android ARM64
+      - name: Upload Prestige JAR
         uses: actions/upload-artifact@v4
         with:
           name: prestige-android-arm64
