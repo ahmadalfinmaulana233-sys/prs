@@ -26,7 +26,6 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           accept-android-sdk-licenses: true
-          log-accepted-android-sdk-licenses: false
           packages: platform-tools
 
       - name: Install Android NDK
@@ -39,20 +38,25 @@ jobs:
           sudo apt-get install -y cmake ninja-build
 
       - name: Build Android ARM64 ImGui
+        working-directory: openprestige
         run: |
           python3 scripts/build_imgui_core.py \
             --output build/android-natives/android-aarch64 \
             --android-ndk "$ANDROID_HOME/ndk/27.2.12479018"
 
-      - name: Build Prestige
+      - name: Build Prestige JAR
+        working-directory: openprestige
         run: |
           chmod +x gradlew
           ./gradlew remapJar --no-daemon --console=plain
 
-      - name: Upload JAR
+      - name: Upload Prestige Android ARM64
         uses: actions/upload-artifact@v4
         with:
           name: prestige-android-arm64
-          path: build/libs/*.jar
+          path: |
+            openprestige/build/libs/prestige-*.jar
+            !openprestige/build/libs/*-dev.jar
+            !openprestige/build/libs/*-sources.jar
           if-no-files-found: error
           retention-days: 30
