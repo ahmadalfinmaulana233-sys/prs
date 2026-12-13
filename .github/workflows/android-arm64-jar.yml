@@ -1,0 +1,59 @@
+
+name: Build Prestige Android ARM64
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "openprestige/**"
+      - ".github/workflows/android-arm64-jar.yml"
+
+jobs:
+  build:
+    name: Build Fabric JAR for Android ARM64
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install build tools and NDK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build
+          sdkmanager "ndk;27.2.12479018"
+
+      - name: Build Android ARM64 ImGui
+        working-directory: openprestige
+        run: |
+          python3 scripts/build_imgui_core.py \
+            --output build/android-natives/android-aarch64 \
+            --android-ndk "$ANDROID_HOME/ndk/27.2.12479018"
+
+      - name: Build Prestige JAR
+        working-directory: openprestige
+        run: |
+          chmod +x ./gradlew
+          ./gradlew remapJar --no-daemon --console=plain
+
+      - name: Upload Android ARM64 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: prestige-android-arm64
+          path: |
+            openprestige/build/libs/prestige-*.jar
+            !openprestige/build/libs/*-dev.jar
+            !openprestige/build/libs/*-sources.jar
+          if-no-files-found: error
+          retention-days: 30
