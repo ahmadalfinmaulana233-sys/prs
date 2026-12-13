@@ -16,20 +16,28 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
+      - name: Extract source ZIP
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip
+          mkdir -p extracted
+          unzip -q OpenPrestige-Android-ARM64-GUI-FIX-source.zip -d extracted
+          echo "ZIP extracted successfully"
+          find extracted -maxdepth 4 -type f -name gradlew
+
       - name: Detect project folder
         run: |
-          if [ -f "openprestige/gradlew" ]; then
-            echo "PROJECT_DIR=openprestige" >> "$GITHUB_ENV"
-            echo "Found project in openprestige/"
-          elif [ -f "gradlew" ]; then
-            echo "PROJECT_DIR=." >> "$GITHUB_ENV"
-            echo "Found project in repository root"
-          else
+          GRADLEW=$(find extracted -type f -name gradlew | head -n 1)
+
+          if [ -z "$GRADLEW" ]; then
             echo "ERROR: gradlew not found"
-            find . -maxdepth 3 -type f \
-              \( -name gradlew -o -name build_imgui_core.py \)
+            find extracted -maxdepth 5 -type f | head -200
             exit 1
           fi
+
+          PROJECT_DIR=$(dirname "$GRADLEW")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Project found: $PROJECT_DIR"
 
       - name: Setup Java 21
         uses: actions/setup-java@v5
@@ -49,15 +57,14 @@ jobs:
 
       - name: Install native tools
         run: |
-          sudo apt-get update
           sudo apt-get install -y cmake ninja-build
 
       - name: Verify source files
         run: |
           cd "$PROJECT_DIR"
-          test -f scripts/build_imgui_core.py
           test -f gradlew
-          test -f build.gradle
+          test -f build.gradle || test -f build.gradle.kts
+          test -f scripts/build_imgui_core.py
           echo "Source files verified"
 
       - name: Build Android ARM64 ImGui
