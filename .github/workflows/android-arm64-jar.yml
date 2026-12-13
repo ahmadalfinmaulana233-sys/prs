@@ -14,7 +14,7 @@ jobs:
   build:
     name: Build Prestige Fabric JAR
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
       - name: Checkout repository
@@ -25,20 +25,27 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y unzip cmake ninja-build
           mkdir -p source
+
           ZIP=$(find . -maxdepth 2 -name '*.zip' | head -n 1)
+
           if [ -z "$ZIP" ]; then
             echo "Source ZIP not found"
             exit 1
           fi
+
           unzip -q "$ZIP" -d source
+
           GRADLEW=$(find source -name gradlew -type f | head -n 1)
+
           if [ -z "$GRADLEW" ]; then
-            echo "gradlew not found in ZIP"
+            echo "gradlew not found"
             exit 1
           fi
+
           PROJECT_DIR=$(dirname "$GRADLEW")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Project found: $PROJECT_DIR"
+
+          echo "Project: $PROJECT_DIR"
 
       - name: Setup Java 21
         uses: actions/setup-java@v5
@@ -55,16 +62,73 @@ jobs:
         run: |
           sdkmanager --install "ndk;27.2.12479018"
 
+      - name: Prepare HTTP retry
+        run: |
+          mkdir -p .github/retry
+
+          cat > .github/retry/sitecustomize.py <<'PY'
+          import time
+          import urllib.request
+          import urllib.error
+
+          original_urlopen = urllib.request.urlopen
+
+          def retry_urlopen(url, *args, **kwargs):
+              if isinstance(url, urllib.request.Request):
+                  request = url
+                  if not request.has_header("User-agent"):
+                      request.add_header(
+                          "User-Agent", "Prestige-Build/1.0"
+                      )
+              else:
+                  request = urllib.request.Request(
+                      url,
+                      headers={
+                          "User-Agent": "Prestige-Build/1.0"
+                      }
+                  )
+
+              for attempt in range(6):
+                  try:
+                      return original_urlopen(
+                          request, *args, **kwargs
+                      )
+                  except urllib.error.HTTPError as error:
+                      if error.code not in (
+                          429, 500, 502, 503, 504
+                      ):
+                          raise
+
+                      error.close()
+
+                      if attempt == 5:
+                          raise
+
+                      wait = min(15 * (2 ** attempt), 120)
+                      print(
+                          f"HTTP {error.code}: retry "
+                          f"{attempt + 1}/5 after {wait}s"
+                      )
+                      time.sleep(wait)
+
+          urllib.request.urlopen = retry_urlopen
+          PY
+
+          echo "PYTHONPATH=$GITHUB_WORKSPACE/.github/retry" >> "$GITHUB_ENV"
+
       - name: Verify source
         run: |
           cd "$PROJECT_DIR"
+
           test -f gradlew
-          test -f build.gradle
           test -f scripts/build_imgui_core.py
+
+          echo "Source verification passed"
 
       - name: Build Android ARM64 native library
         run: |
           cd "$PROJECT_DIR"
+
           python3 scripts/build_imgui_core.py \
             --output build/android-natives/android-aarch64 \
             --android-ndk "$ANDROID_HOME/ndk/27.2.12479018"
@@ -72,8 +136,13 @@ jobs:
       - name: Build Prestige JAR
         run: |
           cd "$PROJECT_DIR"
+
           chmod +x gradlew
-          ./gradlew remapJar --no-daemon --stacktrace --console=plain
+
+          ./gradlew remapJar \
+            --no-daemon \
+            --stacktrace \
+            --console=plain
 
       - name: Upload Prestige JAR
         uses: actions/upload-artifact@v4
