@@ -6,9 +6,6 @@ on:
   push:
     branches:
       - main
-    paths:
-      - "openprestige/**"
-      - ".github/workflows/android-arm64-jar.yml"
 
 jobs:
   build:
@@ -28,32 +25,37 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install build tools and NDK
+      - name: Accept Android SDK Licenses
+        run: |
+          yes | sdkmanager --licenses
+
+      - name: Install Android NDK
+        run: |
+          sdkmanager --install "ndk;27.2.12479018"
+
+      - name: Install native build tools
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build
-          sdkmanager "ndk;27.2.12479018"
 
       - name: Build Android ARM64 ImGui
-        working-directory: openprestige
         run: |
           python3 scripts/build_imgui_core.py \
             --output build/android-natives/android-aarch64 \
             --android-ndk "$ANDROID_HOME/ndk/27.2.12479018"
 
       - name: Build Prestige JAR
-        working-directory: openprestige
         run: |
           chmod +x ./gradlew
           ./gradlew remapJar --no-daemon --console=plain
 
-      - name: Upload Android ARM64 Artifact
+      - name: Upload Prestige Android ARM64
         uses: actions/upload-artifact@v4
         with:
           name: prestige-android-arm64
           path: |
-            openprestige/build/libs/prestige-*.jar
-            !openprestige/build/libs/*-dev.jar
-            !openprestige/build/libs/*-sources.jar
+            build/libs/prestige-*.jar
+            !build/libs/*-dev.jar
+            !build/libs/*-sources.jar
           if-no-files-found: error
           retention-days: 30
