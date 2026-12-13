@@ -24,16 +24,16 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
-
-      - name: Accept Android SDK Licenses
-        run: |
-          yes | sdkmanager --licenses
+        with:
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+          packages: platform-tools
 
       - name: Install Android NDK
         run: |
           sdkmanager --install "ndk;27.2.12479018"
 
-      - name: Install native build tools
+      - name: Install native tools
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build
@@ -44,18 +44,15 @@ jobs:
             --output build/android-natives/android-aarch64 \
             --android-ndk "$ANDROID_HOME/ndk/27.2.12479018"
 
-      - name: Build Prestige JAR
+      - name: Build Prestige
         run: |
-          chmod +x ./gradlew
+          chmod +x gradlew
           ./gradlew remapJar --no-daemon --console=plain
 
-      - name: Upload Prestige Android ARM64
+      - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
           name: prestige-android-arm64
-          path: |
-            build/libs/prestige-*.jar
-            !build/libs/*-dev.jar
-            !build/libs/*-sources.jar
+          path: build/libs/*.jar
           if-no-files-found: error
           retention-days: 30
